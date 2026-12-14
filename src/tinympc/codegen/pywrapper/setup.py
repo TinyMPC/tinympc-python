@@ -1,9 +1,9 @@
 import os
-import shutil
+import platform
 import sys
-from platform import system
 from subprocess import check_call
 
+import pybind11
 from setuptools import setup, Extension
 from setuptools.command.build_ext import build_ext
 
@@ -20,16 +20,18 @@ class CmdCMakeBuild(build_ext):
         this_dir = os.path.abspath(os.path.dirname(__file__))
         cmake_args = [
             f'-DCMAKE_LIBRARY_OUTPUT_DIRECTORY={extdir}',
-            f'-DPYTHON_EXECUTABLE={sys.executable}',
+            f'-DPython_EXECUTABLE={sys.executable}',
+            f'-Dpybind11_DIR={pybind11.get_cmake_dir()}',
+            '-DTINY_BUILD_PYTHON=ON',
         ]
 
-        build_args = []
         cfg = 'Debug' if self.debug else 'Release'
 
-        if system() != "Darwin":
-            build_args += [f'--config={cfg}']
+        build_args = ['--config', cfg]
+        if platform.system() == "Darwin":
+            cmake_args += [f'-DCMAKE_OSX_ARCHITECTURES={platform.machine()}']
 
-        if system() == "Windows":
+        if platform.system() == "Windows":
             cmake_args += ['-G', 'Visual Studio 17 2022']
             cmake_args += ['-DCMAKE_LIBRARY_OUTPUT_DIRECTORY_{}={}'.format(cfg.upper(), extdir)]
             if sys.maxsize > 2 ** 32:
@@ -39,9 +41,7 @@ class CmdCMakeBuild(build_ext):
             cmake_args += ['-DCMAKE_BUILD_TYPE=' + cfg]
             build_args += ['--', '-j2']
 
-        if os.path.exists(self.build_temp):
-            shutil.rmtree(self.build_temp)
-        os.makedirs(self.build_temp)
+        os.makedirs(self.build_temp, exist_ok=True)
 
         if ext.cmake_args is not None:
             cmake_args.extend(ext.cmake_args)
@@ -59,7 +59,6 @@ setup(
     url="https://tinympc.org/",
 
     python_requires='>=3.7',
-    setup_requires=["numpy >= 1.7"],
     install_requires=["numpy >= 1.7"],
 
     ext_modules=[CMakeExtension('tinympcgen')],

@@ -1,7 +1,5 @@
 import tinympc
 import numpy as np
-from autograd import jacobian
-import autograd.numpy as anp
 
 # Toggle switch for adaptive rho
 ENABLE_ADAPTIVE_RHO = False  # Set to True to enable adaptive rho
@@ -48,53 +46,55 @@ R = np.diag(R_diag)
 
 N = 20
 
-prob = tinympc.TinyMPC()
-
 u_min = -np.ones(4) * 2.0
 u_max = np.ones(4) * 2.0
 
-# Setup with adaptive rho based on toggle
-prob.setup(Adyn, Bdyn, Q, R, N, rho=rho_value, max_iter=100, u_min=u_min, u_max=u_max, 
-          adaptive_rho=1 if ENABLE_ADAPTIVE_RHO else 0)
+if __name__ == "__main__":
+    prob = tinympc.TinyMPC()
+    # Setup with adaptive rho based on toggle
+    prob.setup(Adyn, Bdyn, Q, R, N, rho=rho_value, max_iter=100, u_min=u_min, u_max=u_max,
+              adaptive_rho=1 if ENABLE_ADAPTIVE_RHO else 0)
 
-if ENABLE_ADAPTIVE_RHO:
-    print("Enabled adaptive rho - generating code with sensitivity matrices...")
-    
-    # First compute the cache terms (this will compute K, P, etc.)
-    Kinf, Pinf, Quu_inv, AmBKt = prob.compute_cache_terms()
-    
-    # Compute derivatives with respect to rho via Autograd's Jacobian
-    def lqr_direct(rho):
-        R_rho = anp.array(R) + rho * anp.eye(4)
-        Q_rho = anp.array(Q) + rho * anp.eye(12)
-        P = Q_rho
-        for _ in range(50):
+    if ENABLE_ADAPTIVE_RHO:
+        from autograd import jacobian
+        import autograd.numpy as anp
+        print("Enabled adaptive rho - generating code with sensitivity matrices...")
+
+        # First compute the cache terms (this will compute K, P, etc.)
+        Kinf, Pinf, Quu_inv, AmBKt = prob.compute_cache_terms()
+
+        # Compute derivatives with respect to rho via Autograd's Jacobian
+        def lqr_direct(rho):
+            R_rho = anp.array(R) + rho * anp.eye(4)
+            Q_rho = anp.array(Q) + rho * anp.eye(12)
+            P = Q_rho
+            for _ in range(50):
+                K = anp.linalg.solve(
+                    R_rho + Bdyn.T @ P @ Bdyn + 1e-4*anp.eye(4),
+                    Bdyn.T @ P @ Adyn
+                )
+                P = Q_rho + Adyn.T @ P @ (Adyn - Bdyn @ K)
+            # Final gain and cache matrices
             K = anp.linalg.solve(
                 R_rho + Bdyn.T @ P @ Bdyn + 1e-4*anp.eye(4),
                 Bdyn.T @ P @ Adyn
             )
-            P = Q_rho + Adyn.T @ P @ (Adyn - Bdyn @ K)
-        # Final gain and cache matrices
-        K = anp.linalg.solve(
-            R_rho + Bdyn.T @ P @ Bdyn + 1e-4*anp.eye(4),
-            Bdyn.T @ P @ Adyn
-        )
-        C1 = anp.linalg.inv(R_rho + Bdyn.T @ P @ Bdyn)
-        C2 = (Adyn - Bdyn @ K).T
-        return anp.concatenate([K.flatten(), P.flatten(), C1.flatten(), C2.flatten()])
+            C1 = anp.linalg.inv(R_rho + Bdyn.T @ P @ Bdyn)
+            C2 = (Adyn - Bdyn @ K).T
+            return anp.concatenate([K.flatten(), P.flatten(), C1.flatten(), C2.flatten()])
 
-    derivs = jacobian(lqr_direct)(rho_value)
-    # Dynamically split the derivative vector based on matrix sizes
-    deriv_array = np.array(derivs)
-    nu, nx = Bdyn.shape[1], Adyn.shape[0]
-    idx = 0
-    dK  = deriv_array[idx:idx + nu * nx].reshape(nu, nx); idx += nu * nx
-    dP  = deriv_array[idx:idx + nx * nx].reshape(nx, nx); idx += nx * nx
-    dC1 = deriv_array[idx:idx + nu * nu].reshape(nu, nu); idx += nu * nu
-    dC2 = deriv_array[idx:idx + nx * nx].reshape(nx, nx)
-    
-    # Generate code with sensitivity matrices
-    prob.codegen_with_sensitivity("out", dK, dP, dC1, dC2, verbose=1)   
-else:
-    print("Running without adaptive rho - generating code without sensitivity matrices...")
-    prob.codegen("out", verbose=1)
+        derivs = jacobian(lqr_direct)(rho_value)
+        # Dynamically split the derivative vector based on matrix sizes
+        deriv_array = np.array(derivs)
+        nu, nx = Bdyn.shape[1], Adyn.shape[0]
+        idx = 0
+        dK  = deriv_array[idx:idx + nu * nx].reshape(nu, nx); idx += nu * nx
+        dP  = deriv_array[idx:idx + nx * nx].reshape(nx, nx); idx += nx * nx
+        dC1 = deriv_array[idx:idx + nu * nu].reshape(nu, nu); idx += nu * nu
+        dC2 = deriv_array[idx:idx + nx * nx].reshape(nx, nx)
+
+        # Generate code with sensitivity matrices
+        prob.codegen_with_sensitivity("out", dK, dP, dC1, dC2, verbose=1)
+    else:
+        print("Running without adaptive rho - generating code without sensitivity matrices...")
+        prob.codegen("out", verbose=1)

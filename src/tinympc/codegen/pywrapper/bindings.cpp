@@ -22,7 +22,7 @@ py::dict solve_() {
 
 void set_x0(Eigen::Ref<tinyMatrix> x0) {
     if (x0.rows() == tiny_solver.work->nx && x0.cols() == 1) {
-        tiny_set_x0(&tiny_solver, x0.replicate(1, tiny_solver.work->N));
+        tiny_set_x0(&tiny_solver, x0.col(0));
     } else {
         throw std::invalid_argument("Check the size of x0. Expected a vector with length equal to the number of states in the system.");
     }

@@ -1,5 +1,6 @@
 import os
 import sys
+import subprocess
 import shutil
 import tempfile
 import unittest
@@ -50,9 +51,8 @@ class TestCodeGeneration(unittest.TestCase):
             cwd = os.getcwd()
             os.chdir(self.test_dir)
             
-            # Attempt to build using python3 explicitly
-            result = os.system("python3 setup.py build_ext --inplace")
-            self.assertEqual(result, 0, "Build failed")
+            # A second build in the same directory must also succeed.
+            subprocess.run([sys.executable, "setup.py", "build_ext", "--inplace"], check=True)
             
             # Check for built module
             built_files = os.listdir(".")
@@ -68,32 +68,21 @@ class TestCodeGeneration(unittest.TestCase):
         """Test if generated code can be imported and used"""
         self.prob.codegen(self.test_dir, verbose=1)
         
-        try:
-            cwd = os.getcwd()
-            os.chdir(self.test_dir)
-            
-            # Build using python3 explicitly
-            os.system("python3 setup.py build_ext --inplace")
-            
-            # Try importing
-            sys.path.insert(0, self.test_dir)
-            import tinympcgen
-            
-            # Test basic functionality using same initial state as other examples
-            x0 = np.array([0.5, 0, 0, 0])
-            tinympcgen.set_x0(x0)
-            solution = tinympcgen.solve()
-            
-            self.assertIsInstance(solution, dict)
-            self.assertIn("controls", solution)
-            self.assertIn("states_all", solution)
-            
-        finally:
-            os.chdir(cwd)
-            if "tinympcgen" in sys.modules:
-                del sys.modules["tinympcgen"]
-            if self.test_dir in sys.path:
-                sys.path.remove(self.test_dir)
+        # Different generated extensions share the name tinympcgen. A fresh
+        # interpreter guarantees that this test loads the newly built model.
+        x0 = np.array([0.5, 0, 0, 0])
+        self.prob.set_x0(x0)
+        host = self.prob.solve()
+        np.save(os.path.join(self.test_dir, "x0.npy"), x0)
+        subprocess.run([sys.executable, "-c", """
+import numpy as np
+import tinympcgen
+tinympcgen.set_x0(np.load("x0.npy"))
+np.savez("solution.npz", **tinympcgen.solve())
+"""], cwd=self.test_dir, check=True)
+        with np.load(os.path.join(self.test_dir, "solution.npz")) as generated:
+            for key in ("controls", "states_all", "controls_all"):
+                np.testing.assert_allclose(generated[key], host[key], rtol=0, atol=1e-8)
 
 if __name__ == '__main__':
     unittest.main() 

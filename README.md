@@ -38,16 +38,16 @@ See `examples/` for end-to-end scripts:
 import numpy as np
 import tinympc
 
-A = ...  # nx x nx
-B = ...  # nx x nu
-Q = ...  # nx x nx (diagonal)
-R = ...  # nu x nu (diagonal)
+A = np.array([[1.0, 0.1], [0.0, 1.0]])
+B = np.array([[0.005], [0.1]])
+Q = np.diag([10.0, 1.0])
+R = np.array([[0.2]])
 N = 20
 
 solver = tinympc.TinyMPC()
 solver.setup(A, B, Q, R, N, rho=1.0, verbose=False)
 
-x0 = np.array([...])
+x0 = np.array([0.2, -0.05])
 x_ref = np.zeros((A.shape[0], N))
 u_ref = np.zeros((B.shape[1], N-1))
 
@@ -57,30 +57,42 @@ solver.set_u_ref(u_ref)
 
 solution = solver.solve()  # dict
 u0 = solution["controls"]         # first control (nu,)
-X = solution["states_all"].T       # N x nx
-U = solution["controls_all"].T     # (N-1) x nu
+X = solution["states_all"]       # N x nx
+U = solution["controls_all"]     # (N-1) x nu
 ```
 
 ### Code generation
+
+Install CMake 3.15+ and a C++17 compiler first. The Python package supplies pybind11 and the pinned C++ sources. Code generation builds the `tinympcgen` extension locally without downloading dependencies.
 
 ```python
 solver = tinympc.TinyMPC()
 solver.setup(A, B, Q, R, N, rho=1.0)
 
 # Optional: bounds
-u_min, u_max = -0.5, 0.5
-solver.set_bound_constraints([], [], u_min, u_max)
+u_min, u_max = np.array([-0.5]), np.array([0.5])
+solver.set_bound_constraints(None, None, u_min, u_max)
 
 solver.codegen("out")  # generates C++ sources into ./out
 ```
 
+Start a new Python process in `out` to import `tinympcgen`. Restart Python when switching generated projects because each uses the same module name.
+
+The generated folder contains the same solver sources and Eigen headers used by the wrapper. Keep the folder together when moving it. Build and run the standalone example with CMake 3.15+ and a C++17 compiler.
+
+```bash
+cmake -S out -B out/build -DCMAKE_BUILD_TYPE=Release
+cmake --build out/build
+./out/build/tiny_codegen_example
+```
+
+The example starts with zero initial state and references. Set these inputs again in your application before solving. When upgrading from an earlier version, generate into a fresh folder and compare the control trajectory before deployment. The corrected rho weighting can change the result.
+
 ### Adaptive Rho (sensitivity) workflow
 
 ```python
-from autograd import numpy as anp
-
 solver = tinympc.TinyMPC()
-solver.setup(A, B, Q, R, N, rho=1.0)
+solver.setup(A, B, Q, R, N, rho=1.0, adaptive_rho=True)
 
 # Option 1: numerical sensitivity (if implemented in your workflow)
 # dK, dP, dC1, dC2 = solver.compute_sensitivity_autograd()
@@ -94,7 +106,7 @@ Kinf, Pinf, Quu_inv, AmBKt = solver.compute_cache_terms()
 
 ## Constraints API
 
-Constraints are set explicitly (setup does not set any). Each call auto-enables the corresponding flags.
+You can pass bounds to `setup` or use dedicated constraint setters. Each call auto-enables the corresponding flags.
 
 ```python
 # Bounds (box)
@@ -112,7 +124,7 @@ solver.set_equality_constraints(Aeq_x, beq_x, Aeq_u, beq_u)
 
 Notes:
 - Shapes across horizon:
-  - x_min/x_max: nx × N, u_min/u_max: nu × (N−1). Scalars/vectors are expanded automatically.
+  - x_min/x_max: nx × N, u_min/u_max: nu × (N−1). One-dimensional NumPy vectors are expanded automatically. Pass `None` for an unspecified bound.
 - Linear vectors `blin_x`, `blin_u` can be 1×K or K×1; they are normalized internally.
 - SOC `cu`, `cx` must be vectors (1×K or K×1 both accepted).
 
