@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.15...3.26)
 project(ext LANGUAGES CXX)
 
 set(PYBIND11_FINDPYTHON ON)
+find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
+    # A Homebrew CMake running under Rosetta can target the wrong Python ABI.
+    execute_process(COMMAND "${Python_EXECUTABLE}" -c "import platform; print(platform.machine())"
+                    OUTPUT_VARIABLE CMAKE_OSX_ARCHITECTURES OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
 find_package(pybind11 CONFIG REQUIRED)
 set(core "${CMAKE_CURRENT_SOURCE_DIR}/tinympc/TinyMPC")
 add_subdirectory("${core}" tinympc_build EXCLUDE_FROM_ALL)
