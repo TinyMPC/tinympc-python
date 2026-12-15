@@ -1,7 +1,5 @@
 import tinympc
 import numpy as np
-import matplotlib
-matplotlib.use('TkAgg')
 import matplotlib.pyplot as plt
 
 A = np.array([[1.0, 0.01, 0.0, 0.0],
@@ -30,6 +28,8 @@ us = np.zeros((Nsim-N, 1))
 for i in range(Nsim-N):
     prob.set_x0(x0) # Set first state in horizon
     solution = prob.solve()
+    if not prob.is_solved():
+        raise RuntimeError(f"Cartpole solve did not converge at step {i}")
     x0 = A@x0 + B@solution["controls"] # Simulate forward
     xs[i] = x0
     us[i] = solution["controls"]
@@ -37,7 +37,7 @@ for i in range(Nsim-N):
 fig, axs = plt.subplots(2, 1, sharex=True)
 axs[0].plot(xs, label=["x (meters)", "theta (radians)", "x_dot (m/s)", "theta_dot (rad/s)"])
 axs[1].plot(us, label="control (Newtons)")
-axs[0].set_title("quadrotor trajectory over time")
+axs[0].set_title("Cartpole trajectory over time")
 axs[1].set_xlabel("time steps (100Hz)")
 axs[0].legend(loc="upper right")
 axs[1].legend(loc="upper right")

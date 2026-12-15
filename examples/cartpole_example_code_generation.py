@@ -12,12 +12,18 @@ B = np.array([[0.0  ],
 Q = np.diag([10.0, 1, 10, 1])
 R = np.diag([1.0])
 
-N = 20
+# The constrained tracking example needs about half a second of preview.
+N = 50
 
 u_min = np.array([-0.5])
 u_max = np.array([0.5])
 
-if __name__ == "__main__":
+
+def generate(output="out/cartpole"):
     prob = tinympc.TinyMPC()
-    prob.setup(A, B, Q, R, N, rho=1, max_iter=10, u_min=u_min, u_max=u_max)
-    prob.codegen("out", verbose=1)
+    prob.setup(A, B, Q, R, N, rho=1, max_iter=1000, u_min=u_min, u_max=u_max)
+    prob.codegen(output, verbose=1)
+
+
+if __name__ == "__main__":
+    generate()

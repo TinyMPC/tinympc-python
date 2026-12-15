@@ -25,7 +25,7 @@ jobs:
         run: |
           python -m pip install build
           python -m build
-          python -m pip install dist/*.whl
+          python -m pip install dist/*.whl matplotlib
           python -m pip check
       - name: Test the installed package and generated extensions
         env:
@@ -34,3 +34,10 @@ jobs:
           python tests/test_cache.py
           python tests/test_settings.py
           python -m unittest discover -v -s tests -p 'test_*codegen*.py'
+      - name: Check closed-loop examples
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python examples/cartpole_example_mpc_reference_constrained.py
+          python examples/test_generated_code.py
+          python examples/rocket_landing_constraints.py

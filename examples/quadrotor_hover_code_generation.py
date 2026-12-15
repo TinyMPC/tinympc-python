@@ -94,7 +94,7 @@ if __name__ == "__main__":
         dC2 = deriv_array[idx:idx + nx * nx].reshape(nx, nx)
 
         # Generate code with sensitivity matrices
-        prob.codegen_with_sensitivity("out", dK, dP, dC1, dC2, verbose=1)
+        prob.codegen_with_sensitivity("out/quadrotor", dK, dP, dC1, dC2, verbose=1)
     else:
         print("Running without adaptive rho - generating code without sensitivity matrices...")
-        prob.codegen("out", verbose=1)
+        prob.codegen("out/quadrotor", verbose=1)

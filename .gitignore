@@ -165,3 +165,4 @@ generated_code*/
 *.mp4
 examples/*.h
 out/
+examples/ref_fig8.hpp
