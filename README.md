@@ -4,13 +4,17 @@ Use [TinyMPC](https://tinympc.org/) to solve model predictive control problems i
 
 ## Install from PyPI
 
-Use Python 3.10 or 3.11 on macOS or Linux. The package builds from source, so install a C++17 compiler and CMake 3.18 or newer first. Run the following command in a virtual environment.
+The package requires Python 3.7 or newer. We recommend Python 3.10 or 3.11 on macOS or Linux for the examples. The package builds from source, so install a C++17 compiler and CMake 3.18 or newer first. Run the following command in a virtual environment.
 
 ```bash
 python -m pip install --upgrade tinympc
 ```
 
-Continue with [Solve a problem](https://github.com/TinyMPC/tinympc-python#solve-a-problem) to try the solver. When upgrading to 0.0.9, regenerate any standalone projects in a fresh folder and compare your control trajectories. This version corrects the rho weighting and keeps adaptive rho off by default.
+Continue with [Solve a problem](https://github.com/TinyMPC/tinympc-python#solve-a-problem) to try the solver.
+
+### Upgrading to 1.0.0
+
+Saved solutions now keep their values across later calls to `solve()`. Regenerate existing Python extensions in a fresh directory to get this behavior. If you are upgrading from 0.0.8 or earlier, also compare your control trajectories because 0.0.9 corrected the rho weighting. See the [release notes](https://github.com/TinyMPC/tinympc-python/releases) for details.
 
 ## Install from source
 
@@ -95,8 +99,6 @@ solver.set_bound_constraints(None, None, u_min, u_max)
 
 solver.codegen("out/quickstart")  # generates C++ sources into ./out/quickstart
 ```
-
-If you generated a Python module with an earlier version, regenerate it to get the same independent arrays from `tinympcgen.solve()`.
 
 Start a new Python process in `out/quickstart` to import `tinympcgen`. Restart Python when switching generated projects because each uses the same module name.
 
