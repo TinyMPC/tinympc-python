@@ -11,7 +11,7 @@ using namespace pybind11::literals;
 
 py::dict solve_() {
     py::gil_scoped_release release;
-    int status = tiny_solve(&tiny_solver);
+    tiny_solve(&tiny_solver);
     py::gil_scoped_acquire acquire;
 
     py::dict results("states_all"_a=tiny_solver.solution->x.transpose(),
@@ -54,6 +54,7 @@ void set_u_ref(Eigen::Ref<tinyMatrix> u_ref) {
 
 PYBIND11_MODULE(tinympcgen, m) {
     m.def("solve", &solve_);
+    m.def("is_solved", []() { return tiny_solver.solution->solved != 0; });
     m.def("set_x0", &set_x0);
     m.def("set_x_ref", &set_x_ref);
     m.def("set_u_ref", &set_u_ref);

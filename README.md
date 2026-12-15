@@ -88,21 +88,19 @@ cmake --build out/build
 
 The example starts with zero initial state and references. Set these inputs again in your application before solving. When upgrading from an earlier version, generate into a fresh folder and compare the control trajectory before deployment. The corrected rho weighting can change the result.
 
-### Adaptive Rho (sensitivity) workflow
+### Adaptive rho
+
+TinyMPC uses fixed rho by default. To enable adaptive rho, pass the option below during setup. The solver computes sensitivities on the first adaptive solve, including in generated code.
 
 ```python
 solver = tinympc.TinyMPC()
 solver.setup(A, B, Q, R, N, rho=1.0, adaptive_rho=True)
-
-# Option 1: numerical sensitivity (if implemented in your workflow)
-# dK, dP, dC1, dC2 = solver.compute_sensitivity_autograd()
-
-# Option 2: compute cache terms, then generate with precomputed sensitivity
-Kinf, Pinf, Quu_inv, AmBKt = solver.compute_cache_terms()
-
-# If you already have dK, dP, dC1, dC2:
-# solver.codegen_with_sensitivity("out", dK, dP, dC1, dC2)
+solver.codegen("out")
 ```
+
+By default, rho stays between 0.7 and 1.2 times the base rho. For example, a base of 85 gives a range of 59.5 to 102. Set positive `adaptive_rho_min` and `adaptive_rho_max` values to use absolute limits.
+
+The default Taylor update approximates the cache. It can change the controls even when the solver reports convergence. To check the approximation on your problem, add `adaptive_rho_recache=True` to the setup call and compare the trajectory with exact cache recomputation. After calling `solve()`, check `solver.is_solved()` or `tinympcgen.is_solved()` before using the trajectory.
 
 ## Constraints API
 

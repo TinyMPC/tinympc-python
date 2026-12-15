@@ -56,6 +56,17 @@ class TinyMPC:
         if 'en_input_soc' in kwargs:
             self.settings.en_input_soc = 1 if kwargs.pop('en_input_soc') else 0
 
+        if 'adaptive_rho' in kwargs:
+            self.settings.adaptive_rho = int(bool(kwargs.pop('adaptive_rho')))
+        if 'adaptive_rho_min' in kwargs:
+            self.settings.adaptive_rho_min = kwargs.pop('adaptive_rho_min')
+        if 'adaptive_rho_max' in kwargs:
+            self.settings.adaptive_rho_max = kwargs.pop('adaptive_rho_max')
+        if 'adaptive_rho_enable_clipping' in kwargs:
+            self.settings.adaptive_rho_enable_clipping = int(bool(kwargs.pop('adaptive_rho_enable_clipping')))
+        if 'adaptive_rho_recache' in kwargs:
+            self.settings.adaptive_rho_recache = int(bool(kwargs.pop('adaptive_rho_recache')))
+
         if self._solver is not None:
             self._solver.update_settings(self.settings)        
         
@@ -105,6 +116,11 @@ class TinyMPC:
             :param check_termination (int): Number of iterations to skip before checking termination
             :param en_state_bound (bool): Enable or disable bound constraints on state
             :param en_input_bound (bool): Enable or disable bound constraints on input
+            :param adaptive_rho (bool): Adapt the ADMM penalty during a solve (default False)
+            :param adaptive_rho_recache (bool): Recompute the cache exactly instead of using a Taylor update
+            :param adaptive_rho_enable_clipping (bool): Limit rho changes (default True)
+            :param adaptive_rho_min (float): Positive absolute lower bound, default 0.7 times the base rho
+            :param adaptive_rho_max (float): Positive absolute upper bound, default 1.2 times the base rho
         """
         self.rho = rho
         assert A.shape[0] == A.shape[1]
@@ -133,6 +149,8 @@ class TinyMPC:
         self.verbose = verbose
 
 
+        # Do not apply new settings to a previous solve when reusing this object.
+        self._solver = None
         self.settings = self.ext.TinySettings()
         self.ext.tiny_set_default_settings(self.settings)
         # Align with MATLAB/C++: keep all constraints disabled after setup
@@ -143,16 +161,6 @@ class TinyMPC:
         self.settings.en_state_soc = 0
         self.settings.en_input_soc = 0
         self.update_settings(**settings)
-
-        # Add adaptive rho settings
-        if 'adaptive_rho' in settings:
-            self.settings.adaptive_rho = 1 if settings.pop('adaptive_rho') else 0
-        if 'adaptive_rho_min' in settings:
-            self.settings.adaptive_rho_min = settings.pop('adaptive_rho_min')
-        if 'adaptive_rho_max' in settings:
-            self.settings.adaptive_rho_max = settings.pop('adaptive_rho_max')
-        if 'adaptive_rho_enable_clipping' in settings:
-            self.settings.adaptive_rho_enable_clipping = 1 if settings.pop('adaptive_rho_enable_clipping') else 0
 
         self._solver = self.ext.TinySolver(self.A, self.B, self.fdyn, self.Q, self.R, self.rho,
                                            self.nx, self.nu, self.N,
@@ -209,6 +217,10 @@ class TinyMPC:
 
         return {"states_all": solution.x.T, "controls_all": solution.u.T, "controls": solution.u[:,0]}
     
+    def is_solved(self):
+        """Return whether the last solve converged, or False before the first solve."""
+        return self._solver is not None and bool(self._solver.solution.solved)
+
     def _build_generated(self, output, status):
         if status != 0:
             raise RuntimeError(f"Code generation failed with status {status}")

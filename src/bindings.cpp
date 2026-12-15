@@ -146,9 +146,7 @@ void PyTinySolver::set_sensitivity_matrices(
 
 int PyTinySolver::solve() {
     py::gil_scoped_release release;
-    int status = tiny_solve(this->_solver);
-    py::gil_scoped_acquire acquire;
-    return 0;
+    return tiny_solve(this->_solver);
 }
 
 TinySolution* PyTinySolver::get_solution() {
@@ -275,6 +273,7 @@ void PyTinySolver::update_settings(TinySettings* settings) {
         this->_solver->settings->adaptive_rho_min = settings->adaptive_rho_min;
         this->_solver->settings->adaptive_rho_max = settings->adaptive_rho_max;
         this->_solver->settings->adaptive_rho_enable_clipping = settings->adaptive_rho_enable_clipping;
+        this->_solver->settings->adaptive_rho_recache = settings->adaptive_rho_recache;
     }
 }
 
@@ -320,7 +319,8 @@ PYBIND11_MODULE(ext_tinympc, m) {
     .def_readwrite("adaptive_rho", &TinySettings::adaptive_rho)
     .def_readwrite("adaptive_rho_min", &TinySettings::adaptive_rho_min)
     .def_readwrite("adaptive_rho_max", &TinySettings::adaptive_rho_max)
-    .def_readwrite("adaptive_rho_enable_clipping", &TinySettings::adaptive_rho_enable_clipping);
+    .def_readwrite("adaptive_rho_enable_clipping", &TinySettings::adaptive_rho_enable_clipping)
+    .def_readwrite("adaptive_rho_recache", &TinySettings::adaptive_rho_recache);
 
     m.def("tiny_set_default_settings", &tiny_set_default_settings);
 
