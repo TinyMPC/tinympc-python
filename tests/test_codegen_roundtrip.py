@@ -9,6 +9,28 @@ import tinympc
 
 
 class GeneratedSolverTest(unittest.TestCase):
+    def test_solve_preserves_previous_results(self):
+        solver = tinympc.TinyMPC()
+        solver.setup(np.eye(2), np.eye(2), np.eye(2), np.eye(2), 6)
+        x0 = np.array([0.4, -0.3])
+        solver.set_x0(x0)
+        first = solver.solve()
+        self.assertTrue(solver.is_solved())
+        saved = {key: values.copy() for key, values in first.items()}
+
+        solver.set_x0(-x0)
+        second = solver.solve()
+        self.assertTrue(solver.is_solved())
+        for key in ("states_all", "controls_all", "controls"):
+            with self.subTest(key=key):
+                self.assertFalse(np.array_equal(second[key], saved[key]))
+                np.testing.assert_array_equal(first[key], saved[key])
+                self.assertTrue(first[key].flags.writeable)
+                self.assertFalse(np.shares_memory(first[key], second[key]))
+
+        np.testing.assert_array_equal(first["controls"], first["controls_all"][0])
+        self.assertFalse(np.shares_memory(first["controls"], first["controls_all"]))
+
     def test_iteration_limit(self):
         solver = tinympc.TinyMPC()
         self.assertFalse(solver.is_solved())
@@ -66,11 +88,21 @@ generated.set_x0(np.array([0.2, -0.05]))
 generated.set_x_ref(np.array([0.4, 0.0]))
 generated.set_u_ref(np.array([0.0]))
 assert not generated.is_solved()
-np.savez("solution.npz", **generated.solve())
+first = generated.solve()
 assert generated.is_solved()
+generated.set_x0(np.array([0.6, 0.05]))
+second = generated.solve()
+assert generated.is_solved() and second["controls"][0] < 0
+assert not np.shares_memory(first["controls"], first["controls_all"])
+for key in first:
+    assert first[key].flags.writeable
+    assert not np.shares_memory(first[key], second[key])
+# Compare the original result with the host only after reusing the solver.
+np.savez("solution.npz", **first)
 """], cwd=output, check=True)
             with np.load(output / "solution.npz") as generated:
                 for key in ("states_all", "controls_all", "controls"):
+                    self.assertEqual(generated[key].shape, host[key].shape)
                     np.testing.assert_allclose(generated[key], host[key], atol=1e-8, rtol=0)
 
 
