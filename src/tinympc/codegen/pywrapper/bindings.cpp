@@ -14,10 +14,11 @@ py::dict solve_() {
     tiny_solve(&tiny_solver);
     py::gil_scoped_acquire acquire;
 
-    py::dict results("states_all"_a=tiny_solver.solution->x.transpose(),
-                     "controls_all"_a=tiny_solver.solution->u.transpose(),
-                     "controls"_a=tiny_solver.solution->u.col(0));
-    return results;
+    // Materialize each Eigen expression before the next solve reuses the buffers.
+    const auto& solution = *tiny_solver.solution;
+    return py::dict("states_all"_a=tinyMatrix(solution.x.transpose()),
+                    "controls_all"_a=tinyMatrix(solution.u.transpose()),
+                    "controls"_a=tinyVector(solution.u.col(0)));
 }
 
 void set_x0(Eigen::Ref<tinyMatrix> x0) {

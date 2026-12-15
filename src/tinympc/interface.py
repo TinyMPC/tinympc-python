@@ -207,7 +207,7 @@ class TinyMPC:
         self._solver.set_u_ref(u_ref)
 
     def solve(self):
-        # self._solver.print_problem_data()
+        """Solve and return independent arrays that stay valid across later solves."""
         self._solver.solve()
 
         solution = self._solver.solution
@@ -215,7 +215,13 @@ class TinyMPC:
         if not solution.solved and self.verbose:
             print("Problem not solved after {} iterations".format(solution.iter))
 
-        return {"states_all": solution.x.T, "controls_all": solution.u.T, "controls": solution.u[:,0]}
+        # The native solver reuses its solution buffers on every call.
+        controls_all = solution.u.T.copy()
+        return {
+            "states_all": solution.x.T.copy(),
+            "controls_all": controls_all,
+            "controls": controls_all[0].copy(),
+        }
     
     def is_solved(self):
         """Return whether the last solve converged, or False before the first solve."""

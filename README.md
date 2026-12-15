@@ -79,6 +79,8 @@ X = solution["states_all"]       # N x nx
 U = solution["controls_all"]     # (N-1) x nu
 ```
 
+Each call to `solve()` returns independent NumPy arrays. You can save a result without calling `.copy()`. Later solves leave it unchanged, and editing `controls` leaves `controls_all` unchanged.
+
 ### Code generation
 
 The package supplies pybind11 and the pinned C++ sources. Code generation builds the `tinympcgen` extension locally without downloading dependencies.
@@ -93,6 +95,8 @@ solver.set_bound_constraints(None, None, u_min, u_max)
 
 solver.codegen("out/quickstart")  # generates C++ sources into ./out/quickstart
 ```
+
+If you generated a Python module with an earlier version, regenerate it to get the same independent arrays from `tinympcgen.solve()`.
 
 Start a new Python process in `out/quickstart` to import `tinympcgen`. Restart Python when switching generated projects because each uses the same module name.
 
