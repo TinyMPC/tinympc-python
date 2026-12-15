@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-  "scikit-build-core<0.11",
+  "scikit-build-core>=0.10,<0.11",
   "pybind11",
   "exceptiongroup<1.3; python_version < '3.11'",
 ]
@@ -44,5 +44,22 @@ wheel.install-dir = "tinympc"
 
 [tool.scikit-build.cmake.define]
 TINYMPC_EXT_MODULE_NAME = "ext_tinympc"
+
+# A universal Python launched by an Intel CMake can run under Rosetta.
+# Select the architecture in the Python build backend, before CMake runs.
+# Leave explicit ARCHFLAGS (including universal2 builds) to scikit-build-core.
+[[tool.scikit-build.overrides]]
+if.platform-system = "^darwin$"
+if.platform-machine = "^arm64$"
+if.env.ARCHFLAGS = false
+inherit.cmake.define = "append"
+cmake.define.CMAKE_OSX_ARCHITECTURES = "arm64"
+
+[[tool.scikit-build.overrides]]
+if.platform-system = "^darwin$"
+if.platform-machine = "^x86_64$"
+if.env.ARCHFLAGS = false
+inherit.cmake.define = "append"
+cmake.define.CMAKE_OSX_ARCHITECTURES = "x86_64"
 
 [tool.setuptools_scm]

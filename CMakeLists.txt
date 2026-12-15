@@ -4,7 +4,7 @@ project(ext LANGUAGES CXX)
 set(PYBIND11_FINDPYTHON ON)
 find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
 if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
-    # A Homebrew CMake running under Rosetta can target the wrong Python ABI.
+    # Fallback for direct CMake builds using a single-architecture interpreter.
     execute_process(COMMAND "${Python_EXECUTABLE}" -c "import platform; print(platform.machine())"
                     OUTPUT_VARIABLE CMAKE_OSX_ARCHITECTURES OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
