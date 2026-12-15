@@ -1,16 +1,9 @@
-# This workflow will upload a Python Package to PyPI when a release is created
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python#publishing-to-package-registries
-
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
+# Push an annotated version tag with the release notes as its message.
+# Create the GitHub release only after the matching package reaches PyPI.
 
 name: Upload Python Package
 
 on:
-  release:
-    types: [published]
   push:
     tags:
       - "v*"
@@ -20,22 +13,31 @@ permissions:
 
 jobs:
   release-build:
+    if: github.event.created
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           submodules: recursive
+          persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: "3.x"
+          python-version: "3.11"
 
       - name: Build release distributions
         run: |
-          # NOTE: put your own distribution build steps here.
           python -m pip install build
-          python -m build --sdist 
+          python -m build --sdist
+
+      - name: Check the version tag against the source distribution
+        run: |
+          expected="dist/tinympc-${GITHUB_REF_NAME#v}.tar.gz"
+          if [[ ! -f "$expected" ]]; then
+            echo "::error::Expected $expected for $GITHUB_REF_NAME"
+            exit 1
+          fi
 
       - name: Upload distributions
         uses: actions/upload-artifact@v4
@@ -48,19 +50,11 @@ jobs:
     needs:
       - release-build
     permissions:
-      # IMPORTANT: this permission is mandatory for trusted publishing
       id-token: write
 
-    # Dedicated environments with protections for publishing are strongly recommended.
-    # For more information, see: https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment#deployment-protection-rules
     environment:
       name: pypi
-      # OPTIONAL: uncomment and update to include your PyPI project URL in the deployment status:
-      # url: https://pypi.org/p/YOURPROJECT
-      #
-      # ALTERNATIVE: if your GitHub Release name is the PyPI project version string
-      # ALTERNATIVE: exactly, uncomment the following line instead:
-      # url: https://pypi.org/project/YOURPROJECT/${{ github.event.release.name }}
+      url: https://pypi.org/project/tinympc/
 
     steps:
       - name: Retrieve release distributions
@@ -74,3 +68,25 @@ jobs:
         with:
           packages-dir: dist/
           password: ${{ secrets.PYPI }}
+
+  github-release:
+    needs: pypi-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          # Fetch annotated tags so the CLI can read the release notes.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" =~ (a|b|rc|\.dev)[0-9]+$ ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag \
+            --title "tinympc-python $GITHUB_REF_NAME" "${flags[@]}"
