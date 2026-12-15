@@ -22,4 +22,6 @@ x0 = np.array([0.5, 0, 0, 0])
 prob.set_x0(x0)
 
 solution = prob.solve()
+if not prob.is_solved():
+    raise RuntimeError("Cartpole solve did not converge")
 print(solution["controls"])

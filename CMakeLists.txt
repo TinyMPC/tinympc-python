@@ -1,27 +1,24 @@
 cmake_minimum_required(VERSION 3.15...3.26)
-project(ext)
-
-set(PYTHON "ON")
-set(TINY_CODEGEN_INSTALL_DIR "codegen/codegen_src" CACHE PATH "" FORCE)
-
-include(FetchContent)
+project(ext LANGUAGES CXX)
 
 set(PYBIND11_FINDPYTHON ON)
-
+find_package(Python COMPONENTS Interpreter Development.Module REQUIRED)
+if(APPLE AND NOT CMAKE_OSX_ARCHITECTURES)
+    # A Homebrew CMake running under Rosetta can target the wrong Python ABI.
+    execute_process(COMMAND "${Python_EXECUTABLE}" -c "import platform; print(platform.machine())"
+                    OUTPUT_VARIABLE CMAKE_OSX_ARCHITECTURES OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
 find_package(pybind11 CONFIG REQUIRED)
+set(core "${CMAKE_CURRENT_SOURCE_DIR}/tinympc/TinyMPC")
+add_subdirectory("${core}" tinympc_build EXCLUDE_FROM_ALL)
 
-message(STATUS "Fetching/configuring TinyMPC")
-list(APPEND CMAKE_MESSAGE_INDENT "  ")
-# --- TinyMPC -------------------------------------------------
-add_subdirectory(tinympc/TinyMPC tinympc_build)
-list(POP_BACK CMAKE_MESSAGE_INDENT)
-
-# configure_file(${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.cpp.in
-#                ${CMAKE_CURRENT_SOURCE_DIR}/src/bindings.cpp)
 pybind11_add_module(ext_tinympc src/bindings.cpp)
+target_compile_features(ext_tinympc PRIVATE cxx_std_17)
+target_link_libraries(ext_tinympc PRIVATE tinympcstatic)
 install(TARGETS ext_tinympc DESTINATION . COMPONENT python)
 
-install(TARGETS ext_tinympc DESTINATION . COMPONENT python)
-target_link_libraries(ext_tinympc PUBLIC pybind11::module tinympcstatic)
-
-
+# Package the exact solver and Eigen sources used to build this extension.
+set(runtime codegen/codegen_src)
+install(DIRECTORY "${core}/include/Eigen" DESTINATION "${runtime}/include" COMPONENT codegen)
+install(DIRECTORY "${core}/src/tinympc" DESTINATION "${runtime}" COMPONENT codegen
+        FILES_MATCHING PATTERN "*.hpp" PATTERN "*.cpp" PATTERN "codegen.cpp" EXCLUDE)

@@ -1,2 +1,2 @@
-recursive-include src/tinympc/codegen/codegen_src *
-recursive-include src/tinympc/codegen/pywrapper * 
+recursive-include tinympc/TinyMPC *
+recursive-include src/tinympc/codegen/pywrapper *

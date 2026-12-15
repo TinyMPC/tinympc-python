@@ -5,7 +5,6 @@ Based on: https://github.com/TinyMPC/TinyMPC/blob/main/examples/rocket_landing_m
 
 import tinympc
 import numpy as np
-import matplotlib
 import matplotlib.pyplot as plt
 
 # Problem dimensions
@@ -58,79 +57,59 @@ cone_constraints = {
 
 solver = tinympc.TinyMPC()
 solver.setup(A, B, Q, R, NHORIZON, rho=1.0, fdyn=fdyn,
-             max_iter=100, abs_pri_tol=2e-3, verbose=True,
+             max_iter=100, abs_pri_tol=1e-5, abs_dua_tol=1e-5,
              x_min=x_min, x_max=x_max, u_min=u_min, u_max=u_max,
              cone_constraints=cone_constraints)
 
-# Initial and goal states
-xinit = np.array([4.0, 2.0, 20.0, -3.0, 2.0, -4.5])
-xgoal = np.array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+# A quadratic descent reaches the ground with zero speed. Pad the endpoint
+# so the final prediction horizon can look past the end of the simulation.
+steps = 200
+dt = A[0, 3]
+remaining = np.maximum(1 - np.arange(steps + NHORIZON) / steps, 0)
+start = np.array([4.0, 2.0, 22.0])[:, None]
+position = start * remaining**2
+velocity = -2 * start * remaining / (steps * dt)
+x_ref = np.vstack((position, velocity))
+# Use the model's affine term and input gain for the matching input reference.
+u_ref = (np.diff(velocity, axis=1) - fdyn[3:]) / B[3, 0]
 
-# Initial reference trajectory (will be updated each step like C++)
-x_ref = np.zeros((NSTATES, NHORIZON))
-u_ref = np.zeros((NINPUTS, NHORIZON-1))
+xinit = x_ref[:, 0].copy()
+xinit[:2] += [0.4, 0.2]  # Start off the reference to exercise feedback.
+xgoal = np.zeros(NSTATES)
+x_current = xinit.copy()
+trajectory = np.empty((steps, NSTATES))
+controls = np.empty((steps, NINPUTS))
+tol = 1e-5
 
-# Animation setup - Extended for longer simulation
-NTOTAL = 100  # Match C++ 
-x_current = xinit * 1.1  # Match C++ (x0 = xinit * 1.1)
-
-# Set initial reference
-for i in range(NHORIZON):
-    x_ref[:, i] = xinit + (xgoal - xinit) * i / (NTOTAL - 1)  # Use NTOTAL-1 like C++
-u_ref[2, :] = 10.0  # Hover thrust
-
-solver.set_x_ref(x_ref)
-solver.set_u_ref(u_ref)
-
-# Store trajectory for plotting
-trajectory = []
-controls = []
-constraint_violations = []
-
-print("Starting rocket landing simulation...")
-for k in range(NTOTAL - NHORIZON):
-    # Calculate tracking error (match C++ exactly: (x0 - Xref.col(1)).norm())
-    tracking_error = np.linalg.norm(x_current - x_ref[:, 1])
-    print(f"tracking error: {tracking_error:.5f}")
-    
-    # 1. Update measurement (set current state)
+for k in range(steps):
     solver.set_x0(x_current)
-    
-    # 2. Update reference trajectory (match C++ exactly)
-    for i in range(NHORIZON):
-        x_ref[:, i] = xinit + (xgoal - xinit) * (i + k) / (NTOTAL - 1)
-        if i < NHORIZON - 1:
-            u_ref[2, i] = 10.0  # uref stays constant
-    
-    solver.set_x_ref(x_ref)
-    solver.set_u_ref(u_ref)
-    
-    # 3. Solve MPC problem
-    solution = solver.solve()
-    
-    # 4. Simulate forward (apply first control)
-    u_opt = solution["controls"]
-    x_current = A @ x_current + B @ u_opt + fdyn.flatten()
-    
-    # Store data for plotting
-    trajectory.append(x_current.copy())
-    controls.append(u_opt.copy())
-    
-    # Check constraint violations
-    altitude_violation = x_current[2] < 0  # Ground constraint
-    thrust_violation = np.linalg.norm(u_opt[:2]) > 0.25 * abs(u_opt[2])  # Cone constraint
-    constraint_violations.append(altitude_violation or thrust_violation)
+    solver.set_x_ref(x_ref[:, k:k + NHORIZON])
+    solver.set_u_ref(u_ref[:, k:k + NHORIZON - 1])
+    result = solver.solve()
+    if not solver.is_solved():
+        raise RuntimeError(f"Solver did not converge at step {k}")
 
-# Convert to arrays
-trajectory = np.array(trajectory)
-controls = np.array(controls)
+    u = result["controls"]
+    x_current = A @ x_current + B @ u + fdyn.ravel()
+    trajectory[k] = x_current
+    controls[k] = u
 
-print(f"\nSimulation completed!")
-print(f"Initial state was: [{(xinit * 1.1)[0]:.2f}, {(xinit * 1.1)[1]:.2f}, {(xinit * 1.1)[2]:.2f}, {(xinit * 1.1)[3]:.2f}, {(xinit * 1.1)[4]:.2f}, {(xinit * 1.1)[5]:.2f}]")
-print(f"Final position: [{x_current[0]:.2f}, {x_current[1]:.2f}, {x_current[2]:.2f}]")
-print(f"Final velocity: [{x_current[3]:.2f}, {x_current[4]:.2f}, {x_current[5]:.2f}]")
-print(f"Distance to goal: {np.linalg.norm(x_current[:3]):.3f} m")
-print(f"Constraint violations: {sum(constraint_violations)}/{len(constraint_violations)}")
+    # Check the simulated state and applied control, including both cones.
+    feasible = (
+        np.all((u >= u_min - tol) & (u <= u_max + tol))
+        and np.all((x_current >= x_min - tol) & (x_current <= x_max + tol))
+        and np.linalg.norm(u[:2]) <= cu[0] * u[2] + tol
+        and np.linalg.norm(x_current[:2]) <= cx[0] * x_current[2] + tol
+        and x_current[2] >= -tol
+    )
+    if not feasible:
+        raise RuntimeError(f"Constraint violation at step {k}")
+
+distance = np.linalg.norm(x_current[:3])
+speed = np.linalg.norm(x_current[3:])
+print(f"Final distance {distance:.6f} m, speed {speed:.6f} m/s")
+if distance > 1e-3 or speed > 1e-3:
+    raise RuntimeError("Simulation ended before reaching the goal")
 
 # Plotting
 fig, axes = plt.subplots(2, 2, figsize=(12, 10))
@@ -139,7 +118,7 @@ fig.suptitle('Rocket Landing with Constraints', fontsize=16)
 # 2D trajectory (X-Y view)
 ax1 = axes[0, 0]
 ax1.plot(trajectory[:, 0], trajectory[:, 1], 'b-', linewidth=2, label='Trajectory')
-ax1.scatter((xinit * 1.1)[0], (xinit * 1.1)[1], c='red', s=100, label='Start')
+ax1.scatter(xinit[0], xinit[1], c='red', s=100, label='Start')
 ax1.scatter(xgoal[0], xgoal[1], c='green', s=100, label='Goal')
 ax1.set_xlabel('X (m)')
 ax1.set_ylabel('Y (m)')

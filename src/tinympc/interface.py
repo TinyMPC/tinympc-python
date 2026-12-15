@@ -1,9 +1,8 @@
-import os
 import sys
 import shutil
 import subprocess
 import importlib
-import importlib.resources
+from pathlib import Path
 import numpy as np
 
 class TinyMPC:
@@ -57,6 +56,17 @@ class TinyMPC:
         if 'en_input_soc' in kwargs:
             self.settings.en_input_soc = 1 if kwargs.pop('en_input_soc') else 0
 
+        if 'adaptive_rho' in kwargs:
+            self.settings.adaptive_rho = int(bool(kwargs.pop('adaptive_rho')))
+        if 'adaptive_rho_min' in kwargs:
+            self.settings.adaptive_rho_min = kwargs.pop('adaptive_rho_min')
+        if 'adaptive_rho_max' in kwargs:
+            self.settings.adaptive_rho_max = kwargs.pop('adaptive_rho_max')
+        if 'adaptive_rho_enable_clipping' in kwargs:
+            self.settings.adaptive_rho_enable_clipping = int(bool(kwargs.pop('adaptive_rho_enable_clipping')))
+        if 'adaptive_rho_recache' in kwargs:
+            self.settings.adaptive_rho_recache = int(bool(kwargs.pop('adaptive_rho_recache')))
+
         if self._solver is not None:
             self._solver.update_settings(self.settings)        
         
@@ -106,6 +116,11 @@ class TinyMPC:
             :param check_termination (int): Number of iterations to skip before checking termination
             :param en_state_bound (bool): Enable or disable bound constraints on state
             :param en_input_bound (bool): Enable or disable bound constraints on input
+            :param adaptive_rho (bool): Adapt the ADMM penalty during a solve (default False)
+            :param adaptive_rho_recache (bool): Recompute the cache exactly instead of using a Taylor update
+            :param adaptive_rho_enable_clipping (bool): Limit rho changes (default True)
+            :param adaptive_rho_min (float): Positive absolute lower bound, default 0.7 times the base rho
+            :param adaptive_rho_max (float): Positive absolute upper bound, default 1.2 times the base rho
         """
         self.rho = rho
         assert A.shape[0] == A.shape[1]
@@ -134,6 +149,8 @@ class TinyMPC:
         self.verbose = verbose
 
 
+        # Do not apply new settings to a previous solve when reusing this object.
+        self._solver = None
         self.settings = self.ext.TinySettings()
         self.ext.tiny_set_default_settings(self.settings)
         # Align with MATLAB/C++: keep all constraints disabled after setup
@@ -144,16 +161,6 @@ class TinyMPC:
         self.settings.en_state_soc = 0
         self.settings.en_input_soc = 0
         self.update_settings(**settings)
-
-        # Add adaptive rho settings
-        if 'adaptive_rho' in settings:
-            self.settings.adaptive_rho = 1 if settings.pop('adaptive_rho') else 0
-        if 'adaptive_rho_min' in settings:
-            self.settings.adaptive_rho_min = settings.pop('adaptive_rho_min')
-        if 'adaptive_rho_max' in settings:
-            self.settings.adaptive_rho_max = settings.pop('adaptive_rho_max')
-        if 'adaptive_rho_enable_clipping' in settings:
-            self.settings.adaptive_rho_enable_clipping = 1 if settings.pop('adaptive_rho_enable_clipping') else 0
 
         self._solver = self.ext.TinySolver(self.A, self.B, self.fdyn, self.Q, self.R, self.rho,
                                            self.nx, self.nu, self.N,
@@ -210,45 +217,38 @@ class TinyMPC:
 
         return {"states_all": solution.x.T, "controls_all": solution.u.T, "controls": solution.u[:,0]}
     
-    def codegen(self, codegen_folder, verbose=False):
-        codegen_folder_abs = os.path.abspath(codegen_folder)
+    def is_solved(self):
+        """Return whether the last solve converged, or False before the first solve."""
+        return self._solver is not None and bool(self._solver.solution.solved)
 
-        # Create codegen files (tiny_data.hpp/cpp and tiny_main.cpp)
-        if not codegen_folder_abs.endswith(os.path.sep):
-            codegen_folder_abs += os.path.sep
-        status = self._solver.codegen(codegen_folder_abs, verbose)
-        
-        # Copy include/* (Eigen lib) and tinympc/(admm.hpp/cpp, api.hpp/cpp, constants.hpp, and types.hpp)
-        # https://github.com/python/importlib_resources/issues/85
-        try:
-            handle = importlib.resources.files('tinympc.codegen').joinpath('codegen_src')
-        except AttributeError:
-            handle = importlib.resources.path('tinympc.codegen', 'codegen_src')
-        with handle as codegen_src_path:
-            shutil.copytree(codegen_src_path, codegen_folder_abs, dirs_exist_ok=True)
-        
-        # Copy pywrapper files (bindings.cpp, CMakeLists.txt, and setup.py)
-        try:
-            handle = importlib.resources.files('tinympc.codegen').joinpath('pywrapper')
-        except AttributeError:
-            handle = importlib.resources.path('tinympc.codegen', 'pywrapper')
-        with handle as pywrapper_src_path:
-            shutil.copy(pywrapper_src_path.joinpath('bindings.cpp'), codegen_folder_abs)
-            shutil.copy(pywrapper_src_path.joinpath('CMakeLists.txt'), codegen_folder_abs)
-            shutil.copy(pywrapper_src_path.joinpath('setup.py'), codegen_folder_abs)
+    def _build_generated(self, output, status):
+        if status != 0:
+            raise RuntimeError(f"Code generation failed with status {status}")
 
-        # Compile python module for generated code
+        # Editable installs can put the native module and Python sources in
+        # different directories. The runtime is installed beside the extension.
+        runtime = Path(self.ext.__file__).parent / "codegen" / "codegen_src"
+        wrapper = Path(__file__).parent / "codegen" / "pywrapper"
+        if not (runtime / "tinympc" / "types.hpp").is_file():
+            raise RuntimeError("Missing TinyMPC runtime. Rebuild the Python package with submodules.")
+        for source in runtime.rglob("*"):
+            if source.is_file():
+                target = output / source.relative_to(runtime)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+        for name in ("bindings.cpp", "CMakeLists.txt", "setup.py"):
+            shutil.copy2(wrapper / name, output / name)
+
         subprocess.check_call(
-            [
-                sys.executable,
-                'setup.py',
-                'build_ext',
-                '--inplace',
-            ],
-            cwd=codegen_folder_abs,
+            [sys.executable, "setup.py", "build_ext", "--inplace"], cwd=output
         )
 
-        assert status == 0, "Code generation failed"
+    def codegen(self, codegen_folder, verbose=False):
+        """Generate standalone C++ and build tinympcgen in the output directory."""
+        output = Path(codegen_folder).absolute()
+        output.mkdir(parents=True, exist_ok=True)
+        status = self._solver.codegen(str(output), verbose)
+        self._build_generated(output, status)
 
     def codegen_with_sensitivity(self, codegen_folder, dK, dP, dC1, dC2, verbose=False):
         """Generate code with sensitivity matrices for adaptive rho.
@@ -261,59 +261,12 @@ class TinyMPC:
             dC2 (np.ndarray): Derivative of second cache matrix w.r.t. rho
             verbose (bool): Whether to print debug information
         """
-        codegen_folder_abs = os.path.abspath(codegen_folder)
-
-        # Clean the output directory first
-        if os.path.exists(codegen_folder_abs):
-            shutil.rmtree(codegen_folder_abs)
-        os.makedirs(codegen_folder_abs)
-
-        # Set sensitivity matrices in the solver
-        # Convert verbose bool to int for C++
-        verbose_int = 1 if verbose else 0
-        
-        # Ensure matrices are in Fortran-contiguous order
-        dK_f = np.asfortranarray(dK)
-        dP_f = np.asfortranarray(dP)
-        dC1_f = np.asfortranarray(dC1)
-        dC2_f = np.asfortranarray(dC2)
-        
-        # Set sensitivity matrices
-        self.set_sensitivity_matrices(dK_f, dP_f, dC1_f, dC2_f)
-        
-        # Generate code with sensitivity matrices
-        status = self._solver.codegen_with_sensitivity(codegen_folder_abs, dK_f, dP_f, dC1_f, dC2_f, verbose_int)
-        
-        # Copy include/* and tinympc/ files
-        try:
-            handle = importlib.resources.files('tinympc.codegen').joinpath('codegen_src')
-        except AttributeError:
-            handle = importlib.resources.path('tinympc.codegen', 'codegen_src')
-        with handle as codegen_src_path:
-            shutil.copytree(codegen_src_path, codegen_folder_abs, dirs_exist_ok=True)
-        
-        # Copy pywrapper files
-        try:
-            handle = importlib.resources.files('tinympc.codegen').joinpath('pywrapper')
-        except AttributeError:
-            handle = importlib.resources.path('tinympc.codegen', 'pywrapper')
-        with handle as pywrapper_src_path:
-            shutil.copy(pywrapper_src_path.joinpath('bindings.cpp'), codegen_folder_abs)
-            shutil.copy(pywrapper_src_path.joinpath('CMakeLists.txt'), codegen_folder_abs)
-            shutil.copy(pywrapper_src_path.joinpath('setup.py'), codegen_folder_abs)
-
-        # Compile python module
-        subprocess.check_call(
-            [
-                sys.executable,
-                'setup.py',
-                'build_ext',
-                '--inplace',
-            ],
-            cwd=codegen_folder_abs,
-        )
-
-        assert status == 0, "Code generation with sensitivity matrices failed"
+        output = Path(codegen_folder).absolute()
+        output.mkdir(parents=True, exist_ok=True)
+        matrices = [np.asfortranarray(m) for m in (dK, dP, dC1, dC2)]
+        self.set_sensitivity_matrices(*matrices)
+        status = self._solver.codegen_with_sensitivity(str(output), *matrices, int(verbose))
+        self._build_generated(output, status)
 
     def set_sensitivity_matrices(self, dK, dP, dC1, dC2):
         """Set sensitivity matrices for adaptive rho behavior
