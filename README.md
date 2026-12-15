@@ -2,9 +2,19 @@
 
 Use [TinyMPC](https://tinympc.org/) to solve model predictive control problems in Python and generate standalone C++ solvers.
 
+## Install from PyPI
+
+Use Python 3.10 or 3.11 on macOS or Linux. The package builds from source, so install a C++17 compiler and CMake 3.18 or newer first. Run the following command in a virtual environment.
+
+```bash
+python -m pip install --upgrade tinympc
+```
+
+Continue with [Solve a problem](https://github.com/TinyMPC/tinympc-python#solve-a-problem) to try the solver. When upgrading to 0.0.9, regenerate any standalone projects in a fresh folder and compare your control trajectories. This version corrects the rho weighting and keeps adaptive rho off by default.
+
 ## Install from source
 
-The examples below use this checkout and its pinned C++ solver. The published `pip install tinympc` package may be older. Use Python 3.10 or 3.11, a C++17 compiler and CMake 3.18 or newer on macOS or Linux.
+To run the examples and tests, clone the repository with its pinned C++ solver and install the example dependencies in a separate environment.
 
 ```bash
 git clone --recurse-submodules https://github.com/TinyMPC/tinympc-python.git
@@ -34,7 +44,7 @@ python examples/rocket_landing_constraints.py
 
 The cartpole generator builds `out/cartpole`. The generated-code demo builds that project and runs a 1,000-step simulation. The hover generator writes `out/quadrotor`. The landing example checks the simulated state and control against the bounds and cone constraints at each step.
 
-Open [the interactive quadrotor notebook](examples/interactive_quadrotor_ext.ipynb) in a Jupyter client, select the `.venv` Python kernel, and run all cells in order. The examples extra installs the kernel and the plotting and differentiation dependencies.
+Open [the interactive quadrotor notebook](https://github.com/TinyMPC/tinympc-python/blob/main/examples/interactive_quadrotor_ext.ipynb) in a Jupyter client, select the `.venv` Python kernel, and run all cells in order. The examples extra installs the kernel and the plotting and differentiation dependencies.
 
 ## Solve a problem
 
@@ -71,7 +81,7 @@ U = solution["controls_all"]     # (N-1) x nu
 
 ### Code generation
 
-The source installation supplies pybind11 and the pinned C++ sources. Code generation builds the `tinympcgen` extension locally without downloading dependencies.
+The package supplies pybind11 and the pinned C++ sources. Code generation builds the `tinympcgen` extension locally without downloading dependencies.
 
 ```python
 solver = tinympc.TinyMPC()
@@ -94,7 +104,7 @@ cmake --build out/quickstart/build
 ./out/quickstart/build/tiny_codegen_example
 ```
 
-The example starts with zero initial state and references. Set these inputs again in your application before solving. When upgrading from an earlier version, generate into a fresh folder and compare the control trajectory before deployment. The corrected rho weighting can change the result.
+The example starts with zero initial state and references. Set these inputs again in your application before solving.
 
 ### Adaptive rho
 
