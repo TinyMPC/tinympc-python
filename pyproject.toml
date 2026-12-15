@@ -8,7 +8,7 @@ build-backend = "scikit_build_core.build"
 
 [project]
 name = "tinympc"
-version = "0.0.8"
+version = "0.0.9"
 authors = [
   { name="Sam Schoedel", email="seschoedel@gmail.com" },
   { name="Khai Nguyen", email="khai.nx1201@gmail.com" },
@@ -36,6 +36,7 @@ examples = ["matplotlib", "autograd", "ipykernel"]
 
 [project.urls]
 Homepage = "https://tinympc.org"
+Repository = "https://github.com/TinyMPC/tinympc-python"
 
 [tool.scikit-build]
 install.components = ["python", "codegen"]
