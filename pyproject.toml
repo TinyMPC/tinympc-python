@@ -47,11 +47,12 @@ TINYMPC_EXT_MODULE_NAME = "ext_tinympc"
 
 # A universal Python launched by an Intel CMake can run under Rosetta.
 # Select the architecture in the Python build backend, before CMake runs.
-# Leave explicit ARCHFLAGS (including universal2 builds) to scikit-build-core.
+# Respect explicit architecture choices made through scikit-build-core or CMake.
 [[tool.scikit-build.overrides]]
 if.platform-system = "^darwin$"
 if.platform-machine = "^arm64$"
 if.env.ARCHFLAGS = false
+if.env.CMAKE_OSX_ARCHITECTURES = false
 inherit.cmake.define = "append"
 cmake.define.CMAKE_OSX_ARCHITECTURES = "arm64"
 
@@ -59,6 +60,7 @@ cmake.define.CMAKE_OSX_ARCHITECTURES = "arm64"
 if.platform-system = "^darwin$"
 if.platform-machine = "^x86_64$"
 if.env.ARCHFLAGS = false
+if.env.CMAKE_OSX_ARCHITECTURES = false
 inherit.cmake.define = "append"
 cmake.define.CMAKE_OSX_ARCHITECTURES = "x86_64"
 
